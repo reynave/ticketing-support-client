@@ -67,7 +67,52 @@
       </div>
     </div>
 
-    
+    <div class="col-12">
+      <div class="card border-0 shadow-sm detail-card">
+        <div class="card-body p-3 p-md-4">
+          <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <div>
+              <p class="meta-label mb-1">Report</p>
+              <h2 class="h5 mb-0">Generate Project Report</h2>
+            </div>
+            <small class="text-muted">Choose the date range, then click Submit to open the report in a new tab.</small>
+          </div>
+
+          <div class="row g-3 align-items-end">
+            <div class="col-12 col-md-6 col-lg-3">
+              <label class="form-label" for="project-report-start-date">Start Date</label>
+              <div class="input-group">
+                <input id="project-report-start-date" class="form-control" type="text" name="reportStartDate"
+                  ngbDatepicker #reportStartDatePicker="ngbDatepicker" [maxDate]="reportEndDate" readonly
+                  [(ngModel)]="reportStartDate" placeholder="yyyy-mm-dd" />
+                <button class="btn btn-outline-secondary bi bi-calendar3" type="button"
+                  (click)="reportStartDatePicker.toggle()"></button>
+              </div>
+            </div>
+
+            <div class="col-12 col-md-6 col-lg-3">
+              <label class="form-label" for="project-report-end-date">End Date</label>
+              <div class="input-group">
+                <input id="project-report-end-date" class="form-control" type="text" name="reportEndDate"
+                  ngbDatepicker #reportEndDatePicker="ngbDatepicker" [minDate]="reportStartDate" readonly
+                  [(ngModel)]="reportEndDate" placeholder="yyyy-mm-dd" />
+                <button class="btn btn-outline-secondary bi bi-calendar3" type="button"
+                  (click)="reportEndDatePicker.toggle()"></button>
+              </div>
+            </div>
+
+            <div class="col-12 col-lg-6 d-flex gap-2">
+              <button type="button" class="btn btn-primary flex-grow-1" (click)="openReportTab()">Submit</button>
+              <button type="button" class="btn btn-light border" (click)="resetReportFilter()">Reset</button>
+            </div>
+          </div>
+
+          <div *ngIf="reportErrorMessage" class="alert alert-danger py-2 mt-3 mb-0">{{ reportErrorMessage }}</div>
+        </div>
+      </div>
+    </div>
+
+
     <div class="col-12" *ngIf="detail?.projectTypeId === 2">
       <div class="card border-0 shadow-sm detail-card">
         <div class="card-body p-3 p-md-4">

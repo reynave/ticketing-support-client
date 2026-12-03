@@ -1,0 +1,82 @@
+/* Project Report (client portal) — dibuka di tab baru tanpa navbar client */
+
+:host {
+  display: block;
+  min-height: 100vh;
+  font-family: 'Sora', sans-serif;
+  color: var(--client-text, #173f3a);
+  background:
+    radial-gradient(circle at 100% 0%, rgba(255, 181, 95, 0.16), transparent 35%),
+    radial-gradient(circle at 0% 100%, rgba(21, 137, 118, 0.14), transparent 28%),
+    #f8fbfb;
+}
+
+.report-page {
+  padding-top: 1.5rem;
+  padding-bottom: 2rem;
+}
+
+.report-eyebrow {
+  font-size: 0.78rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #6d8783;
+  font-weight: 700;
+}
+
+.report-card {
+  border-left: 5px solid #0f7a68 !important;
+  border-radius: 16px;
+}
+
+.report-title {
+  font-size: 1rem;
+  font-weight: 700;
+  color: #0e6355;
+}
+
+/* ===== Tabel case (ticketTypeId = 2) ===== */
+.report-table-wrap {
+  max-height: 32rem;
+  overflow: auto;
+}
+
+.table-report {
+  font-size: 0.8rem;
+}
+
+.table-report thead th {
+  background-color: #eef6f4;
+  color: #0e6355;
+  font-weight: 700;
+  white-space: nowrap;
+  vertical-align: middle;
+}
+
+.table-report tbody td {
+  vertical-align: top;
+}
+
+/*
+ * Description / Solution ditampilkan utuh: teks membungkus ke baris baru
+ * (tag HTML-nya sudah dibuang di component) supaya tidak terpotong.
+ */
+.report-text-wrap {
+  display: block;
+  max-width: 26rem;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.text-number {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ===== Badge status (dalam tabel) ===== */
+.status-badge {
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+}

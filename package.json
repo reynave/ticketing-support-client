@@ -23,6 +23,7 @@
     "@ng-bootstrap/ng-bootstrap": "^17.0.1",
     "@popperjs/core": "^2.11.8",
     "chart.js": "^4.5.1",
+    "exceljs": "^4.4.0",
     "ng2-charts": "^6.0.1",
     "ngx-editor": "^18.0.0",
     "rxjs": "~7.8.0",

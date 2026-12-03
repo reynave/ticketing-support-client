@@ -8,6 +8,7 @@ import { CasesHistoryComponent } from './features/cases-history/cases-history.co
 import { HomeComponent } from './features/home/home.component';
 import { ProjectDetailComponent } from './features/projects/project-detail/project-detail.component';
 import { ProjectListComponent } from './features/projects/project-list.component';
+import { ProjectReportComponent } from './features/projects/project-report/project-report.component';
 import { ProfileComponent } from './features/profile/profile.component';
 import { ClientLayoutComponent } from './layout/client-layout.component';
 import { RateComponent } from './features/rate/rate.component';
@@ -20,6 +21,15 @@ export const routes: Routes = [
     path: 'login',
     component: LoginComponent,
     canActivate: [loginGuard],
+  },
+  // Report project dibuka di tab baru TANPA navbar client (blank layout),
+  // sama seperti halaman report admin (ng18) dan harus di atas route `path: ''`
+  // (ClientLayout) agar tidak tertangkap layout.
+  {
+    path: 'projects/:id/report',
+    component: ProjectReportComponent,
+    canActivate: [authGuard],
+    title: 'Project Report',
   },
   {
     path: '',

@@ -35,6 +35,12 @@
 - [x] Sediakan loading state, empty state, dan error state yang jelas.
 - [x] Buat top tabs/menu sederhana untuk navigasi area client (tetap fokus ke CASES).
 
+## Generate Project Report
+- [x] Card filter tanggal (Start/End Date) di halaman Project Detail.
+- [x] Submit membuka halaman report di tab baru (`projects/:id/report`, blank layout).
+- [x] Report menampilkan summary per category + tabel case + export Excel.
+- [ ] Verifikasi manual di browser (datepicker, tab baru, export, close tab).
+
 ## Quality Check
 - [ ] Verifikasi flow end-to-end: login -> redirect -> cases -> refresh tetap login.
 - [ ] Verifikasi unauthorized user tidak bisa akses halaman selain yang diizinkan.

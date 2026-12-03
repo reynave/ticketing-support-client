@@ -1,7 +1,7 @@
 # Agent: Angular 18 Client Portal — Thinktank Ticketing (`ng18-client`)
 
 > 📌 **Dokumen ini adalah sumber kebenaran (single source of truth) untuk frontend Angular client portal (`ng18-client`).**
-> Terakhir di-sync dengan kode: **18 November 2026**.
+> Terakhir di-sync dengan kode: **3 Desember 2026**.
 > Jika ada perubahan kode, dokumen ini **wajib** di-update pada sesi yang sama.
 > AI agent lain **tidak perlu membaca ulang isi folder `ng18-client`** — baca dokumen ini dulu, lalu buka file spesifik hanya jika perlu detail implementasi.
 > ⚠️ `ng18-client` adalah aplikasi **terpisah** dari admin `ng18`. Aturan wajib Angular (lihat §10) tetap berlaku untuk keduanya.
@@ -11,7 +11,7 @@
 ## 1. Gambaran Project
 
 - **`ng18-client`** = aplikasi **client portal** (external user / customer view), berdiri sendiri dan **terpisah** dari admin internal **`ng18`**.
-- Scope saat ini (lihat juga `AI/todo.md`): login client (tema berbeda dari admin), dashboard/beranda, daftar & detail **Case**, daftar & detail **Change Request (CR)**, riwayat (history) case/CR (tiket closed), **Projects** list/detail (read-only untuk client), **Profile**, dan **Rating** (dipakai dari dalam halaman detail case & CR).
+- Scope saat ini (lihat juga `AI/todo.md`): login client (tema berbeda dari admin), dashboard/beranda, daftar & detail **Case**, daftar & detail **Change Request (CR)**, riwayat (history) case/CR (tiket closed), **Projects** list/detail (read-only untuk client), **Generate Project Report** (report case per project pada rentang tanggal), **Profile**, dan **Rating** (dipakai dari dalam halaman detail case & CR).
 - Auth berbasis **JWT** yang disimpan di `localStorage` (prefix `8tt_`), session wajib bertahan saat refresh/F5.
 - Endpoint client memakai prefix `/client-auth/*` dan `/client-portal/*` (bukan endpoint admin).
 
@@ -27,6 +27,7 @@
 | Komponen | `@ng-bootstrap/ng-bootstrap` **17** (modal, rating, datepicker) |
 | Chart | `ng2-charts` **6** + `chart.js` **4** |
 | Editor | `ngx-editor` **18** (terpasang di `package.json`, belum dipakai di client) |
+| Excel export | `exceljs` **4.4** — hanya di `ProjectReportComponent`, di-import dinamis (lazy chunk `exceljs-min`) dan terdaftar di `allowedCommonJsDependencies` (`angular.json`) |
 | Reactive | RxJS **7.8** |
 | Router | `withHashLocation()` (hash routing `#/...`) |
 | HTTP | `provideHttpClient(withInterceptors([authInterceptor]))` |
@@ -80,6 +81,7 @@ src/app
     ├── cr/                  # cr.component + cr-detail/cr-detail.component
     ├── cr-history/
     ├── projects/            # project-list.component + project-detail/project-detail.component
+    │                        # + project-report/project-report.component (tab baru, blank layout)
     ├── profile/
     └── rate/
 ```
@@ -103,6 +105,7 @@ Konvensi folder: `features/<fitur>/` untuk halaman list, `features/<fitur>/<fitu
 | ├ `cr/:id` | `CrDetailComponent` | |
 | ├ `projects` | `ProjectListComponent` | |
 | ├ `projects/:id` | `ProjectDetailComponent` | |
+| `projects/:id/report` | `ProjectReportComponent` | `authGuard` — **di atas** route `path: ''` (ClientLayout), blank layout tanpa navbar (dibuka tab baru dari card Generate Project Report di project detail; query `startDate`, `endDate` format `yyyy-mm-dd`) |
 | └ `profile` | `ProfileComponent` | |
 | `**` | redirect `home` | |
 
@@ -196,6 +199,7 @@ apiService.put(path, body)     // Observable<any>
 | GET | `/client-portal/change-requests/:id/logs` |
 | GET | `/client-portal/projects` (query `status: 1`, `keyword`) |
 | GET | `/client-portal/projects/detail/:id` (alias `/:id`) — ⚠️ **tidak lagi** dipanggil saat buat case/CR; modal create memakai `project.users`/`project.modules` dari list `/client-portal/projects` |
+| GET | `/client-portal/projects/:id/report/cases` (query `startDate`, `endDate` `yyyy-mm-dd`) — report case project untuk halaman **Generate Project Report**; response `{ cases, summary }`, cek `project_contact` → `403` |
 | GET | `/client-portal/ticket-categories` (query `presence: 1`) |
 | GET | `/client-portal/master/ticket-severities` (query `presence: 1`) |
 | GET | `/client-portal/master/status/cases` |
@@ -218,6 +222,7 @@ apiService.put(path, body)     // Observable<any>
 - **History** (`cases-history`, `cr-history`) menampilkan tiket closed (endpoint `.../closed`).
 - **Rating**: client menilai tiket dari halaman detail **case** dan detail **CR** (`onSubmitRate` di masing-masing komponen) — data question dari `/client-portal/rating/master?status=1` (tiap question default `value = 3`), submit ke `/client-portal/rating/rate` dengan `{ ticketId, averageRating, ratings[] }`, lalu `window.location.reload()` setelah sukses.
 - **Projects** di client bersifat read-only (list + detail).
+- **Generate Project Report** ada di halaman `project-detail` (card dengan filter Start/End Date, default periode project). Klik **Submit** → buka tab baru `#/projects/:id/report?startDate=...&endDate=...` (`ProjectReportComponent`, blank layout tanpa navbar). Halaman report menampilkan summary per category + tabel case (`ticketTypeId = 2`) dan tombol **Export To Excel** (ExcelJS, di-import dinamis) serta **Close Tab**.
 - **Profile** memuat & update data user via `/client-auth/profile` (ubah password opsional).
 
 ### 9.1 Payload Create Case / CR (`case-list.component.ts` & `cr.component.ts`)
@@ -324,7 +329,7 @@ this.http.post<any>(`${this.baseUrl}/auth/login`, payload)
 - ✅ Dashboard/home (stat cards + chart bar via ng2-charts + recent tickets).
 - ✅ Case: list (filter/keyword + buat case via modal), detail (ubah status + log + rating), history (closed).
 - ✅ Change Request (CR): list (filter/keyword + buat CR via modal), detail (ubah status + log + rating), history (closed).
-- ✅ Projects: list + detail (read-only client).
+- ✅ Projects: list + detail (read-only client) + Generate Project Report (tab baru: summary + tabel case + export Excel).
 - ✅ Profile: load + update (ubah password opsional).
 - ⏳ Belum ada: unit test menyeluruh (tidak ada `.spec.ts`), i18n, server-side pagination, refresh token.
 
