@@ -69,10 +69,8 @@
                 <th>Category</th>
                 <th>Title / Description</th>
                 <th>Solution</th>
-                <th>Status</th>
-                <th class="text-end">Hours</th>
-                <th class="text-end">Actual W. Hour</th>
-                <th class="text-end">Est. Cost</th>
+                <th>Status</th> 
+                <th class="text-end">Support Usage</th>
               </tr>
             </thead>
             <tbody>
@@ -98,9 +96,7 @@
                   <span class="badge status-badge" [ngClass]="statusBadge(row.status)" *ngIf="row.status; else noStatus">{{ row.status }}</span>
                   <ng-template #noStatus><span class="text-muted">-</span></ng-template>
                 </td>
-                <td class="text-end text-number">{{ (row.hours ?? 0) | number: '1.0-2' }}</td>
-                <td class="text-end text-number">{{ (row.actualWorkingHour ?? 0) | number: '1.0-2' }}</td>
-                <td class="text-end text-number">{{ (row.ticketEstimationCost ?? 0) | number: '1.0-2' }}</td>
+                  <td class="text-end text-number">{{ (row.ticketEstimationCost ?? 0) | number: '1.0-2' }}</td>
               </tr>
             </tbody>
           </table>

@@ -2,13 +2,12 @@ import { CommonModule } from '@angular/common';
 import { Component, OnInit, inject } from '@angular/core';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
 import { ApiService } from '../../../core/services/api.service';
-import { FormsModule } from '@angular/forms';
 import { NgbRatingModule } from '@ng-bootstrap/ng-bootstrap';
 
 @Component({
   selector: 'app-case-detail',
   standalone: true,
-  imports: [CommonModule, FormsModule, RouterModule, NgbRatingModule ],
+  imports: [CommonModule, RouterModule, NgbRatingModule ],
   templateUrl: './case-detail.component.html',
   styleUrl: './case-detail.component.css',
 })
@@ -16,8 +15,14 @@ export class CaseDetailComponent implements OnInit {
   private readonly apiService = inject(ApiService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
-selectedStatusId : number = 0;
-statusOptions : any = [];
+  /**
+   * Id status aksi cepat di header, mengikuti master `ticket_status`:
+   * 900 = Closed, 990 = Cancelled. Dua tombol ini menggantikan dropdown
+   * status lama, jadi payload ke API tetap `{ ticketStatusId }` yang sama.
+   */
+  readonly closedStatusId = 900;
+  readonly cancelledStatusId = 990;
+
   caseId = '';
   detail: any = null;
   logs: any[] = [];
@@ -26,6 +31,10 @@ statusOptions : any = [];
   loadingLogs = false;
   errorMessage = '';
   updatingStatus = false;
+
+  /** Id status yang sedang disimpan, dipakai untuk label "Saving..." per tombol. */
+  updatingStatusId = 0;
+
   statusErrorMessage = '';
   statusSuccessMessage = '';
   ticketSeverities: any[] = [];
@@ -56,9 +65,6 @@ statusOptions : any = [];
       next: (response) => {
         this.loading = false;
         this.detail = response?.data || null;
-        this.selectedStatusId = this.detail?.ticketStatusId || 0;
-            this.loadStatusOptions();
-            
       },
       error: (error) => {
         this.loading = false;
@@ -155,19 +161,6 @@ statusOptions : any = [];
     return `${hours} Hours`;
   }
 
-  loadStatusOptions(): void {
-    this.apiService.get(`/client-portal/master/status/cases`).subscribe({
-      next: (response) => { 
-        this.statusOptions = Array.isArray(response?.data) ? response.data : [];
-        // tolong hapus id < 400
-       // this.statusOptions = this.statusOptions.filter((option: any) => option.id >= 400);
-      },
-      error: (error) => {
-        this.statusOptions = [];
-      }
-    });
-  }
-
   onSubmitRate(){
     const payload = this.ratingQuestions.map((question) => ({
       questionId: question.id,
@@ -210,28 +203,42 @@ statusOptions : any = [];
      
   }
 
-  submitStatus(): void {
+  /**
+   * Ubah status case dari tombol aksi cepat (Closed Case / Cancel).
+   * Payload ke API sama seperti dropdown lama: hanya `{ ticketStatusId }`.
+   */
+  submitStatus(ticketStatusId: number): void {
     if (!this.detail || this.updatingStatus) {
       return;
     }
 
+    const targetStatusId = Number(ticketStatusId);
+
+    if (!Number.isFinite(targetStatusId) || targetStatusId <= 0) {
+      this.statusErrorMessage = 'Invalid ticket status.';
+      return;
+    }
+
     this.updatingStatus = true;
+    this.updatingStatusId = targetStatusId;
     this.statusErrorMessage = '';
     this.statusSuccessMessage = '';
 
     const payload = {
-      ticketStatusId: Number(this.selectedStatusId),
+      ticketStatusId: targetStatusId,
     };
 
     this.apiService.put(`/client-portal/cases/${this.caseId}/status`, payload).subscribe({
       next: () => {
         this.updatingStatus = false;
+        this.updatingStatusId = 0;
         this.statusSuccessMessage = 'Status updated successfully.';
         this.loadDetail();
         this.loadLogs();
       },
       error: (error) => {
         this.updatingStatus = false;
+        this.updatingStatusId = 0;
         this.statusErrorMessage = error?.error?.message || 'Failed to update status.';
       },
     });
@@ -260,7 +267,7 @@ ratingQuestions: any[] = [];
         this.ratingQuestions = response.data;
         for (let question of this.ratingQuestions) {
           if (!question.value) {
-            question.value = 3;
+            question.value = 5;
           }
         }
         // Handle the response here

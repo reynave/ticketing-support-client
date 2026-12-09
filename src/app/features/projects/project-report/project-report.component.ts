@@ -44,6 +44,10 @@ export class ProjectReportComponent implements OnInit {
   /**
    * Definisi kolom sheet detail: judul, lebar, perataan, dan format angka.
    * Dipakai untuk header tabel sekaligus lebar kolom di file Excel.
+   *
+   * Urutannya WAJIB sama dengan tabel "Ticket Case Data" di
+   * project-report.component.html: Title & Description digabung dalam satu
+   * kolom, dan kolom terakhir adalah Support Usage (ticketEstimationCost).
    */
   private readonly detailColumns: {
     header: string;
@@ -51,19 +55,16 @@ export class ProjectReportComponent implements OnInit {
     numFmt?: string;
     align?: 'left' | 'right';
   }[] = [
-    { header: 'No', width: 6 },
+    { header: '#', width: 6 },
     { header: 'Submit Date', width: 20 },
     { header: 'ID', width: 14 },
     { header: 'Product', width: 22 },
     { header: 'Module', width: 24 },
     { header: 'Category', width: 22 },
-    { header: 'Title', width: 38 },
-    { header: 'Description', width: 45 },
+    { header: 'Title / Description', width: 55 },
     { header: 'Solution', width: 45 },
     { header: 'Status', width: 14 },
-    { header: 'Hours', width: 10, numFmt: '0.00', align: 'right' },
-    { header: 'Actual Working Hour', width: 16, numFmt: '0.00', align: 'right' },
-    { header: 'Est. Cost', width: 14, numFmt: '#,##0.00', align: 'right' },
+    { header: 'Support Usage', width: 16, numFmt: '#,##0.00', align: 'right' },
   ];
 
   get projectLabel(): string {
@@ -275,12 +276,9 @@ export class ProjectReportComponent implements OnInit {
         this.toCellText(row?.product),
         this.toCellText(row?.productChild),
         this.toCellText(row?.category),
-        this.toCellText(row?.title),
-        this.toCellText(row?.description),
+        this.toTitleDescriptionCell(row),
         this.toCellText(row?.taskSolution),
         this.toCellText(row?.status),
-        this.toNumber(row?.hours),
-        this.toNumber(row?.actualWorkingHour),
         this.toNumber(row?.ticketEstimationCost),
       ]);
 
@@ -301,10 +299,10 @@ export class ProjectReportComponent implements OnInit {
     });
 
     const lastDataRow = firstDataRow + this.rows.length - 1;
-    const totalHours = this.sumBy((row: any) => row?.hours);
-    const totalActualHours = this.sumBy((row: any) => row?.actualWorkingHour);
-    const totalCost = this.sumBy((row: any) => row?.ticketEstimationCost);
+    const totalSupportUsage = this.sumBy((row: any) => row?.ticketEstimationCost);
 
+    // Kolom terakhir (Support Usage) dijumlah; kolom sebelumnya di-merge
+    // untuk label "Total" agar tetap sejajar dengan tabel di halaman report.
     const totalsRow = sheet.addRow([
       'Total',
       '',
@@ -315,13 +313,10 @@ export class ProjectReportComponent implements OnInit {
       '',
       '',
       '',
-      '',
-      this.sumFormula(11, firstDataRow, lastDataRow, totalHours),
-      this.sumFormula(12, firstDataRow, lastDataRow, totalActualHours),
-      this.sumFormula(13, firstDataRow, lastDataRow, totalCost),
+      this.sumFormula(columns.length, firstDataRow, lastDataRow, totalSupportUsage),
     ]);
 
-    sheet.mergeCells(`A${totalsRow.number}:${this.columnLetter(10)}${totalsRow.number}`);
+    sheet.mergeCells(`A${totalsRow.number}:${this.columnLetter(columns.length - 1)}${totalsRow.number}`);
     totalsRow.height = 20;
     totalsRow.getCell(1).alignment = { horizontal: 'right', vertical: 'middle' };
     totalsRow.eachCell({ includeEmpty: true }, (cell, columnNumber) => {
@@ -488,6 +483,22 @@ export class ProjectReportComponent implements OnInit {
 
   trackById(index: number, item: any): any {
     return item?.id || index;
+  }
+
+  /**
+   * Isi sel kolom "Title / Description": judul di baris pertama dan deskripsi
+   * di baris berikutnya, sama seperti tampilan tabel di halaman report.
+   * Baris baru dipakai (bukan " - ") supaya wrapText Excel rapi.
+   */
+  private toTitleDescriptionCell(row: any): string {
+    const title = this.toCellText(row?.titleText ?? row?.title);
+    const description = this.toCellText(row?.descriptionText ?? row?.description);
+
+    if (!description || description === title) {
+      return title;
+    }
+
+    return title ? `${title}\n${description}` : description;
   }
 
   /**
