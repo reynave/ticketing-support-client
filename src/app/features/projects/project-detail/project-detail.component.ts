@@ -42,12 +42,29 @@ export class ProjectDetailComponent implements OnInit {
       return;
     }
 
+    // Ticket balance baru diambil setelah detail project termuat karena
+    // card-nya digate oleh `clientId` + `showTicketBalance` milik client.
     this.loadDetail();
-    this.loadTicketBalance();
   }
 
   goBack(): void {
     history.back();
+  }
+
+  /**
+   * Card Ticket Balance hanya boleh tampil bila project punya `clientId`
+   * terdaftar (bukan kosong / '0') dan `client.showTicketBalance = 1`
+   * (flag diatur dari admin `ng18`).
+   */
+  get canViewTicketBalance(): boolean {
+    if (!this.detail) {
+      return false;
+    }
+
+    const clientId = String(this.detail?.clientId ?? '').trim();
+    const hasClient = clientId !== '' && clientId !== '0';
+
+    return hasClient && Number(this.detail?.showTicketBalance) === 1;
   }
 
   loadDetail(): void {
@@ -66,16 +83,43 @@ export class ProjectDetailComponent implements OnInit {
         if (isFirstLoad) {
           this.applyDefaultReportFilter();
         }
+
+        this.loadBalanceIfAllowed();
       },
       error: (error) => {
         this.loading = false;
         this.detail = null;
         this.errorMessage = error?.error?.message || 'Failed to load project detail.';
+
+        // Detail gagal dimuat -> gate tidak bisa dipastikan, jadi data saldo
+        // yang tersisa dibersihkan supaya card tidak menampilkan data lama.
+        this.ticketBalances = [];
+        this.loadingBalance = false;
       },
     });
   }
 
+  /**
+   * Ambil mutasi ticket balance hanya bila card-nya boleh tampil; bila tidak
+   * (client tidak terdaftar / `showTicketBalance != 1`) list dikosongkan.
+   */
+  private loadBalanceIfAllowed(): void {
+    if (!this.canViewTicketBalance) {
+      this.ticketBalances = [];
+      this.loadingBalance = false;
+      return;
+    }
+
+    this.loadTicketBalance();
+  }
+
   loadTicketBalance(): void {
+    if (!this.canViewTicketBalance) {
+      this.ticketBalances = [];
+      this.loadingBalance = false;
+      return;
+    }
+
     this.loadingBalance = true;
 
     this.apiService.get(`/client-portal/ticket-balance/project/${this.projectId}`).subscribe({

@@ -342,6 +342,36 @@ export class CaseListComponent implements OnInit {
     return String(value).padStart(2, '0');
   }
 
+  /**
+   * Project dianggap masih berlaku selama `endDate` belum lewat; hari ini masih
+   * dihitung valid (`endDate >= hari ini`). Project tanpa `endDate` valid
+   * dianggap tidak expired karena tidak punya tanggal berakhir.
+   */
+  private isProjectNotExpired(project: any): boolean {
+    const endDate = this.toApiDateKey(project?.endDate);
+
+    if (!endDate) {
+      return true;
+    }
+
+    return endDate >= this.todayDateKey();
+  }
+
+  /** Ambil bagian tanggal 'YYYY-MM-DD' dari nilai date/datetime API. */
+  private toApiDateKey(value: any): string {
+    const raw = String(value ?? '').trim();
+    const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(raw);
+
+    return match ? `${match[1]}-${match[2]}-${match[3]}` : '';
+  }
+
+  /** Tanggal hari ini (zona waktu lokal) dalam format 'YYYY-MM-DD'. */
+  private todayDateKey(): string {
+    const now = new Date();
+
+    return `${now.getFullYear()}-${this.pad2(now.getMonth() + 1)}-${this.pad2(now.getDate())}`;
+  }
+
   private addHours(value: Date, hours: number): Date {
     return new Date(value.getTime() + hours * 60 * 60 * 1000);
   }
@@ -393,9 +423,11 @@ export class CaseListComponent implements OnInit {
 
     this.apiService.get('/client-portal/projects', { status: 1 }).subscribe({
       next: (projectResponse) => {
-        this.projects = Array.isArray(projectResponse?.data)
-          ? projectResponse.data
-          : [];
+        // Dropdown Create Case hanya menampilkan project yang End Date-nya
+        // belum expired (endDate >= hari ini).
+        this.projects = (
+          Array.isArray(projectResponse?.data) ? projectResponse.data : []
+        ).filter((project: any) => this.isProjectNotExpired(project));
 
         this.apiService.get('/client-portal/ticket-categories', { presence: 1 }).subscribe({
           next: (categoryResponse) => {

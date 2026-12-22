@@ -1,7 +1,7 @@
 # Agent: Angular 18 Client Portal — Thinktank Ticketing (`ng18-client`)
 
 > 📌 **Dokumen ini adalah sumber kebenaran (single source of truth) untuk frontend Angular client portal (`ng18-client`).**
-> Terakhir di-sync dengan kode: **3 Desember 2026**.
+> Terakhir di-sync dengan kode: **22 Desember 2026** (dropdown Project di Create Case memfilter project expired; `apiBaseUrl` production pindah ke runtime config `public/env/env.js`).
 > Jika ada perubahan kode, dokumen ini **wajib** di-update pada sesi yang sama.
 > AI agent lain **tidak perlu membaca ulang isi folder `ng18-client`** — baca dokumen ini dulu, lalu buka file spesifik hanya jika perlu detail implementasi.
 > ⚠️ `ng18-client` adalah aplikasi **terpisah** dari admin `ng18`. Aturan wajib Angular (lihat §10) tetap berlaku untuk keduanya.
@@ -42,7 +42,7 @@
 | `src/main.ts` | `bootstrapApplication(AppComponent, appConfig)` |
 | `src/app/app.config.ts` | providers: `provideZoneChangeDetection({ eventCoalescing: true })`, `provideRouter(routes, withHashLocation())`, `provideHttpClient(withInterceptors([authInterceptor]))`, `provideCharts(withDefaultRegisterables())` |
 | `src/app/app.component.ts` | template inline `<router-outlet>`, `ngOnInit()` → `authService.bootstrapSession()` |
-| `src/index.html` | `<base href="./">`, CDN Bootstrap Icons |
+| `src/index.html` | `<base href="./">`, CDN Bootstrap Icons, `<script src="env/env.js"></script>` (runtime config, lihat §4) |
 
 Catatan: app memakai **hash routing** (`#/...`) agar aman dengan `<base href="./">` saat deploy ke subfolder/proxy.
 
@@ -52,11 +52,19 @@ Catatan: app memakai **hash routing** (`#/...`) agar aman dengan `<base href="./
 
 | File | Isi |
 |---|---|
-| `src/environments/environment.ts` | `apiBaseUrl: 'https://crm.co.id/api-dev'`, `production: true` |
+| `public/env/env.js` | **Runtime config production**: `const apiBaseUrl = 'https://crm.co.id/api';` — di-copy apa adanya ke `dist/browser/env/env.js` (assets glob `public` di `angular.json`, **tanpa hash**), dimuat `index.html` sebelum bundle. |
+| `src/environments/environment.ts` | `declare const apiBaseUrl: string;` + `apiBaseUrl` (shorthand → baca global dari `env/env.js`), `production: true`. **Tidak** hardcode URL lagi. |
 | `src/environments/environment.development.ts` | `apiBaseUrl: 'http://localhost:3000/api'`, `production: false` |
 | `src/environments/build-info.ts` | **auto-generated** oleh `npm run prebuild` (`scripts/generate-build-info.js`), format `buildCode: 'YYMMDD.HHmm'`. **Jangan edit manual.** |
 
-Pergantian file production→development diatur di `angular.json` lewat `fileReplacements` saat build/serve configuration `development`.
+Pergantian file production→development diatur di `angular.json` lewat `fileReplacements` saat build/serve configuration `development` (dev tetap pakai `environment.development.ts`, tidak membaca `env/env.js`).
+
+**Cara kerja runtime config production (sudah diverifikasi lewat prod build):**
+- `env.js` adalah **script klasik** di `<head>` (setelah `<base href="./">`) → dieksekusi **sebelum** `main-*.js` (`type="module"`, deferred). `const apiBaseUrl` di top-level classic script membuat *global lexical binding*, jadi bisa dibaca bundle Angular walau identifier-nya **tidak** ikut di-minify/rename (terbukti: bundle prod berisi `{apiBaseUrl,production:!0}`).
+- Konsekuensi: **`window.apiBaseUrl` = `undefined`** (top-level `const` tidak jadi properti `window`), jadi jangan akses lewat `window`.
+- ⚠️ **Tidak ada fallback**: kalau `env/env.js` 404/terblokir, bundle melempar `ReferenceError: apiBaseUrl is not defined` saat load → halaman blank tanpa pesan. Karena itu `public/env/env.js` **wajib ikut ter-commit & ter-deploy** (saat ini `public/env/` masih *untracked* di git).
+- `env/env.js` tanpa hash → set `Cache-Control: no-cache` (atau tambahkan query versi) di server agar perubahan URL API langsung terpakai.
+- `dist/` ikut ter-commit di repo ini: setelah mengubah `env.js`/`index.html`, **rebuild** (`npx ng build`) supaya `dist/browser/env/env.js` + `<script src="env/env.js">` di `dist/browser/index.html` ikut ter-update.
 
 ---
 
@@ -208,7 +216,7 @@ apiService.put(path, body)     // Observable<any>
 | GET | `/client-portal/client-ticket/cases` (dashboard) |
 | GET | `/client-portal/client-ticket/change-requests` (dashboard) |
 | GET | `/client-portal/client-ticket/balance/client/:projectId` (cek saldo tiket saat buat case/CR; hanya jika `project.ticketBased == 1`) |
-| GET | `/client-portal/ticket-balance/project/:projectId` (saldo tiket di `project-detail` — ⚠️ penamaan beda dari endpoint balance di atas) |
+| GET | `/client-portal/ticket-balance/project/:projectId` (saldo tiket di `project-detail` — ⚠️ penamaan beda dari endpoint balance di atas; response `data` = `[]` bila project tidak punya `clientId` terdaftar atau `client.showTicketBalance != 1`) |
 
 > ⚠️ **Jangan ubah kontrak API backend tanpa instruksi eksplisit.** Jika backend berubah, sinkronkan ke dokumen ini.
 
@@ -222,6 +230,9 @@ apiService.put(path, body)     // Observable<any>
 - **History** (`cases-history`, `cr-history`) menampilkan tiket closed (endpoint `.../closed`).
 - **Rating**: client menilai tiket dari halaman detail **case** dan detail **CR** (`onSubmitRate` di masing-masing komponen) — data question dari `/client-portal/rating/master?status=1` (tiap question default `value = 3`), submit ke `/client-portal/rating/rate` dengan `{ ticketId, averageRating, ratings[] }`, lalu `window.location.reload()` setelah sukses.
 - **Projects** di client bersifat read-only (list + detail).
+- **Ticket Balance card** (di `project-detail`, hanya untuk `projectTypeId === 2`) **hanya tampil** bila `detail.clientId` terdaftar (bukan `''`/`'0'`) **dan** `detail.showTicketBalance == 1` — flag `client.showTicketBalance` diatur di admin `ng18`. Gate ada di getter `canViewTicketBalance` (`project-detail.component.ts`); `GET /client-portal/ticket-balance/project/:projectId` hanya dipanggil setelah detail termuat dan gate terpenuhi (`loadDetail()` → `loadBalanceIfAllowed()`), dan `loadTicketBalance()` punya guard yang sama. Backend (`modules-clients/projects` detail + `modules-clients/ticket-balance`) menegakkan aturan yang sama: detail mengembalikan `showTicketBalance`, dan endpoint mutasi mengembalikan list kosong bila gate gagal.
+- **Client Ticket Balance card** (`project-detail.component.html`) header tabel punya kolom `Note` yang belum punya `<td>` pasangan — baris `note` sudah tampil di kolom `Title / Note`; jangan ubah struktur tabel tanpa cek backend.
+- **Create Case (modal di `cases`) — dropdown Project hanya project yang belum expired**: `loadOptions()` memfilter hasil `GET /client-portal/projects` dengan `isProjectNotExpired()` (`case-list.component.ts`) → project lolos hanya bila `endDate >= hari ini` (dibandingkan sebagai string `'YYYY-MM-DD'` lokal / `dateStrings: true` di server; `endDate` kosong atau tidak valid dianggap tidak expired). Karena `this.projects` sudah terfilter, `onProjectChanged()` dan `submitCreate()` otomatis memakai daftar yang sama. Bila semua project expired, modal menampilkan pesan merah `No active project available — all projects are expired.` Halaman **Project List** tetap menampilkan semua project (termasuk yang expired). ⚠️ Modal **Create CR** (`cr.component.ts`) **belum** memakai filter ini.
 - **Generate Project Report** ada di halaman `project-detail` (card dengan filter Start/End Date, default periode project). Klik **Submit** → buka tab baru `#/projects/:id/report?startDate=...&endDate=...` (`ProjectReportComponent`, blank layout tanpa navbar). Halaman report menampilkan summary per category + tabel case (`ticketTypeId = 2`) dan tombol **Export To Excel** (ExcelJS, di-import dinamis) serta **Close Tab**.
 - **Profile** memuat & update data user via `/client-auth/profile` (ubah password opsional).
 
@@ -343,7 +354,8 @@ this.http.post<any>(`${this.baseUrl}/auth/login`, payload)
 | 🟡 Sedang | `RateComponent` di-import tapi tidak terdaftar di route (dead import) | `app.routes.ts`, `features/rate/` |
 | 🟢 Rendah | Panggilan `loadCasesClosed()`/`loadCrClosed()` dikomentari di list case/CR (list closed belum digabung) | `case-list.component.ts`, `cr.component.ts` |
 | 🟢 Rendah | Banyak `console.log` debug tersisa | berbagai komponen |
-| 🟢 Rendah | Backend URL production masih `crm.co.id/api-dev` (belum final) | `environment.ts` |
+| 🟢 Rendah | Backend URL production kini dari runtime config `public/env/env.js` (`const apiBaseUrl`) yang dibaca `environment.ts` tanpa fallback — kalau file itu tidak ter-deploy, app blank (`ReferenceError: apiBaseUrl is not defined`) | `public/env/env.js`, `environment.ts`, `index.html` |
+| 🟢 Rendah | `public/env/env.js` tanpa hash dan masih *untracked* di git — wajib di-commit + pastikan `Cache-Control: no-cache` di server | `public/env/` |
 | 🟢 Rendah | `ngx-editor` terpasang tapi belum dipakai di client | `package.json` |
 | 🟡 Sedang | `home.component.ts` memakai interface untuk response API (`TicketRow`, `RecentTicketRow`, `StatCard`) — belum sesuai aturan `<any>` | `features/home/home.component.ts` |
 | 🟢 Rendah | Endpoint saldo tiket tidak konsisten: `.../client-ticket/balance/client/:projectId` vs `.../ticket-balance/project/:projectId` | `case-list`, `cr`, `project-detail` |

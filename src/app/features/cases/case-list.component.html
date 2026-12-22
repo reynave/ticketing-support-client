@@ -103,6 +103,9 @@
                      <option *ngFor="let project of projects" [value]="project.id">{{ project.name || project.id }}
                      </option>
                   </select>
+                  <!-- Hanya project yang End Date-nya belum expired yang masuk daftar. -->
+                  <em *ngIf="!loadingOptions && !projects.length" class="form-text small text-danger">No active
+                     project available — all projects are expired.</em>
                </div>
               <div class="col-12 mb-1">
                   <label class="form-label" for="caseTitle">Case Title <span class="text-danger">*</span></label>
