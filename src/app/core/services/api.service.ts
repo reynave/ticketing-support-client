@@ -19,6 +19,14 @@ export class ApiService {
     return this.http.post<any>(`${environment.apiBaseUrl}${path}`, body);
   }
 
+  /**
+   * POST multipart/form-data (upload file). `HttpClient` dipakai langsung karena
+   * body berupa `FormData` (bukan JSON); interceptor auth tetap menempelkan token.
+   */
+  postForm(path: string, formData: FormData): Observable<any> {
+    return this.http.post<any>(`${environment.apiBaseUrl}${path}`, formData);
+  }
+
   put(path: string, body: any): Observable<any> {
     return this.http.put<any>(`${environment.apiBaseUrl}${path}`, body);
   }

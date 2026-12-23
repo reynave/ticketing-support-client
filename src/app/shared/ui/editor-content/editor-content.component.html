@@ -1,0 +1,14 @@
+<div class="editor-content">
+  <!-- Holder selalu ada di DOM; Editor.js di-init setelah satu tick agar lebar terukur. -->
+  <div #holder class="editor-content-holder" [style.min-height.px]="minHeight"></div>
+
+  @if (uploadingImages) {
+  <div class="small text-muted mt-1">
+    <span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>Uploading image...
+  </div>
+  }
+
+  @if (errorMessage) {
+  <div class="alert alert-danger py-1 px-2 small mt-2 mb-0">{{ errorMessage }}</div>
+  }
+</div>

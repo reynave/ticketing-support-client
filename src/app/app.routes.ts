@@ -2,6 +2,7 @@ import { Routes } from '@angular/router';
 import { authGuard } from './core/guards/auth.guard';
 import { loginGuard } from './core/guards/login.guard';
 import { LoginComponent } from './features/auth/login/login.component';
+import { CaseCreateComponent } from './features/cases/case-create/case-create.component';
 import { CaseDetailComponent } from './features/cases/cases-detail/case-detail.component';
 import { CaseListComponent } from './features/cases/case-list.component';
 import { CasesHistoryComponent } from './features/cases-history/cases-history.component';
@@ -53,6 +54,12 @@ export const routes: Routes = [
       {
         path: 'cases-history',
         component: CasesHistoryComponent,
+      },
+      // Create Case punya halaman sendiri (bukan modal di list). Route ini
+      // WAJIB di atas `cases/:id` agar tidak ditangkap sebagai id case.
+      {
+        path: 'cases/create',
+        component: CaseCreateComponent,
       },
       {
         path: 'cases/:id',

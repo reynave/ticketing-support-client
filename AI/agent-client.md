@@ -1,7 +1,7 @@
 # Agent: Angular 18 Client Portal — Thinktank Ticketing (`ng18-client`)
 
 > 📌 **Dokumen ini adalah sumber kebenaran (single source of truth) untuk frontend Angular client portal (`ng18-client`).**
-> Terakhir di-sync dengan kode: **22 Desember 2026** (dropdown Project di Create Case memfilter project expired; `apiBaseUrl` production pindah ke runtime config `public/env/env.js`).
+> Terakhir di-sync dengan kode: **23 Desember 2026** (Create Case pindah dari modal ke halaman sendiri `cases/create` + Description memakai Editor.js dengan upload gambar ke `server/uploads`; dropdown Project tetap memfilter project expired; `apiBaseUrl` production dari runtime config `public/env/env.js`).
 > Jika ada perubahan kode, dokumen ini **wajib** di-update pada sesi yang sama.
 > AI agent lain **tidak perlu membaca ulang isi folder `ng18-client`** — baca dokumen ini dulu, lalu buka file spesifik hanya jika perlu detail implementasi.
 > ⚠️ `ng18-client` adalah aplikasi **terpisah** dari admin `ng18`. Aturan wajib Angular (lihat §10) tetap berlaku untuk keduanya.
@@ -26,7 +26,8 @@
 | UI | Bootstrap **5.3.3** (CDN via `@import` di `src/styles.css`), Bootstrap Icons **1.13.1** (CDN di `index.html`), font **Sora** |
 | Komponen | `@ng-bootstrap/ng-bootstrap` **17** (modal, rating, datepicker) |
 | Chart | `ng2-charts` **6** + `chart.js` **4** |
-| Editor | `ngx-editor` **18** (terpasang di `package.json`, belum dipakai di client) |
+| Editor | `@editorjs/editorjs` **2.30.7** + tools (`@editorjs/image` **2.10.1**, header, list, checklist, quote, delimiter, table, warning, code, embed, marker, inline-code, underline) — dipakai di `shared/ui/editor-content/` untuk Description Create Case; versi dipin sama dengan `ng18` (jangan di-bump tanpa uji upload + paste) |
+| Editor lama | `ngx-editor` **18** masih terpasang di `package.json`, belum dipakai di client |
 | Excel export | `exceljs` **4.4** — hanya di `ProjectReportComponent`, di-import dinamis (lazy chunk `exceljs-min`) dan terdaftar di `allowedCommonJsDependencies` (`angular.json`) |
 | Reactive | RxJS **7.8** |
 | Router | `withHashLocation()` (hash routing `#/...`) |
@@ -81,10 +82,12 @@ src/app
 │   └── services/            # api.service.ts, auth.service.ts
 ├── layout/
 │   └── client-layout.component.*   # layout client (navbar + tabs atas)
+├── shared/
+│   └── ui/editor-content/          # Editor.js form field (Description create case) + upload gambar
 └── features/
     ├── auth/login/
     ├── home/
-    ├── cases/               # case-list.component + cases-detail/case-detail.component
+    ├── cases/               # case-list.component + case-create/ + cases-detail/case-detail.component
     ├── cases-history/
     ├── cr/                  # cr.component + cr-detail/cr-detail.component
     ├── cr-history/
@@ -107,6 +110,7 @@ Konvensi folder: `features/<fitur>/` untuk halaman list, `features/<fitur>/<fitu
 | ├ `home` | `HomeComponent` | (inherit authGuard) |
 | ├ `cases` | `CaseListComponent` | |
 | ├ `cases-history` | `CasesHistoryComponent` | |
+| ├ `cases/create` | `CaseCreateComponent` | | — halaman Create Case (bukan modal lagi); route ini **wajib** di atas `cases/:id` agar tidak ditangkap sebagai id case
 | ├ `cases/:id` | `CaseDetailComponent` | |
 | ├ `cr` | `CrComponent` | |
 | ├ `cr-history` | `CrHistoryComponent` | |
@@ -174,11 +178,13 @@ Pusat semua request HTTP. Method:
 apiService.get(path, query?)   // Observable<any> — query object difilter otomatis (undefined/null/'')
 apiService.post(path, body)    // Observable<any>
 apiService.put(path, body)     // Observable<any>
+apiService.postForm(path, formData) // Observable<any> — multipart/form-data (upload file)
 ```
 
 - Base URL diambil dari `environment.apiBaseUrl`.
 - **Semua return `Observable<any>`** (generic `<any>`, sesuai aturan).
 - `get` menerima query object `Record<string, string|number|boolean|null|undefined>` dan otomatis membuang value kosong (`undefined`/`null`/`''`) saat membangun `HttpParams`.
+- `postForm` dipakai upload gambar Editor.js (`FormData`); `HttpClient` tetap di dalam `ApiService` (interceptor auth menempelkan bearer token).
 - Jangan panggil `HttpClient` langsung dari component — lewat `ApiService`. (Pengecualian hanya bila benar-benar perlu, mis. upload progress.)
 
 ### 8.2 Bentuk response
@@ -194,7 +200,8 @@ apiService.put(path, body)     // Observable<any>
 | GET | `/client-auth/me` |
 | GET / PUT | `/client-auth/profile` |
 | GET | `/client-portal/cases` (query `keyword`, `ticketStatusId`) |
-| POST | `/client-portal/cases` (buat case dari modal di `case-list`) |
+| POST | `/client-portal/cases` (buat case dari halaman `case-create`; menerima `description` teks polos **dan** `descriptionJson` Editor.js — server me-render + sanitize JSON jadi HTML `description`) |
+| POST | `/client-portal/cases/image` (multipart field name `image`; upload gambar description Editor.js **sebelum** case ada; PNG/JPG/GIF/WEBP max 5MB; file tersimpan di `server/uploads/` — folder yang sama dengan `ng18`; respons `data.url` absolut `/api/uploads/<file>`) |
 | GET | `/client-portal/cases/closed` |
 | GET | `/client-portal/cases/:id` |
 | PUT | `/client-portal/cases/:id/status` |
@@ -206,7 +213,7 @@ apiService.put(path, body)     // Observable<any>
 | PUT | `/client-portal/change-requests/:id/status` |
 | GET | `/client-portal/change-requests/:id/logs` |
 | GET | `/client-portal/projects` (query `status: 1`, `keyword`) |
-| GET | `/client-portal/projects/detail/:id` (alias `/:id`) — ⚠️ **tidak lagi** dipanggil saat buat case/CR; modal create memakai `project.users`/`project.modules` dari list `/client-portal/projects` |
+| GET | `/client-portal/projects/detail/:id` (alias `/:id`) — ⚠️ **tidak lagi** dipanggil saat buat case/CR; form create (halaman `case-create` & modal CR) memakai `project.users`/`project.modules` dari list `/client-portal/projects` |
 | GET | `/client-portal/projects/:id/report/cases` (query `startDate`, `endDate` `yyyy-mm-dd`) — report case project untuk halaman **Generate Project Report**; response `{ cases, summary }`, cek `project_contact` → `403` |
 | GET | `/client-portal/ticket-categories` (query `presence: 1`) |
 | GET | `/client-portal/master/ticket-severities` (query `presence: 1`) |
@@ -232,13 +239,15 @@ apiService.put(path, body)     // Observable<any>
 - **Projects** di client bersifat read-only (list + detail).
 - **Ticket Balance card** (di `project-detail`, hanya untuk `projectTypeId === 2`) **hanya tampil** bila `detail.clientId` terdaftar (bukan `''`/`'0'`) **dan** `detail.showTicketBalance == 1` — flag `client.showTicketBalance` diatur di admin `ng18`. Gate ada di getter `canViewTicketBalance` (`project-detail.component.ts`); `GET /client-portal/ticket-balance/project/:projectId` hanya dipanggil setelah detail termuat dan gate terpenuhi (`loadDetail()` → `loadBalanceIfAllowed()`), dan `loadTicketBalance()` punya guard yang sama. Backend (`modules-clients/projects` detail + `modules-clients/ticket-balance`) menegakkan aturan yang sama: detail mengembalikan `showTicketBalance`, dan endpoint mutasi mengembalikan list kosong bila gate gagal.
 - **Client Ticket Balance card** (`project-detail.component.html`) header tabel punya kolom `Note` yang belum punya `<td>` pasangan — baris `note` sudah tampil di kolom `Title / Note`; jangan ubah struktur tabel tanpa cek backend.
-- **Create Case (modal di `cases`) — dropdown Project hanya project yang belum expired**: `loadOptions()` memfilter hasil `GET /client-portal/projects` dengan `isProjectNotExpired()` (`case-list.component.ts`) → project lolos hanya bila `endDate >= hari ini` (dibandingkan sebagai string `'YYYY-MM-DD'` lokal / `dateStrings: true` di server; `endDate` kosong atau tidak valid dianggap tidak expired). Karena `this.projects` sudah terfilter, `onProjectChanged()` dan `submitCreate()` otomatis memakai daftar yang sama. Bila semua project expired, modal menampilkan pesan merah `No active project available — all projects are expired.` Halaman **Project List** tetap menampilkan semua project (termasuk yang expired). ⚠️ Modal **Create CR** (`cr.component.ts`) **belum** memakai filter ini.
+- **Create Case = halaman sendiri (`cases/create`), bukan modal lagi**: tombol **Create Case** di `case-list` adalah `routerLink` ke `/cases/create` (`CaseCreateComponent`, folder `features/cases/case-create/`). Isi form, validasi, dan payload sama dengan modal lama (dipindah apa adanya); perbedaannya: ada tombol **Back** + **Cancel** yang memanggil `goBack()` → `history.back()`, dan setelah sukses komponen `navigate(['/cases'], { state: { successMessage } })` lalu `case-list` menampilkan alert sukses dari `history.state.successMessage` di `ngOnInit`. Karena route `cases/create` harus menang atas `cases/:id`, urutannya **wajib** `cases/create` sebelum `cases/:id`. Tab "Cases" di layout tetap aktif (segmen pertama `cases`).
+- **Dropdown Project di Create Case hanya project yang belum expired**: `CaseCreateComponent.loadOptions()` memfilter hasil `GET /client-portal/projects` dengan `isProjectNotExpired()` → project lolos hanya bila `endDate >= hari ini` (dibandingkan sebagai string `'YYYY-MM-DD'` lokal / `dateStrings: true` di server; `endDate` kosong atau tidak valid dianggap tidak expired). Karena `this.projects` sudah terfilter, `onProjectChanged()` dan `submitCreate()` otomatis memakai daftar yang sama. Bila semua project expired, halaman menampilkan pesan merah `No active project available — all projects are expired.` Halaman **Project List** tetap menampilkan semua project (termasuk yang expired). ⚠️ Modal **Create CR** (`cr.component.ts`) **belum** memakai filter ini.
+- **Description Create Case memakai Editor.js (+ upload gambar)**: field Description di `case-create` bukan textarea lagi, melainkan komponen `EditorContentComponent` (`shared/ui/editor-content/`, standalone, selector `app-editor-content`). Karena case belum punya id, komponen ini **tidak** memanggil `/ticket/:id/content/:field`; ia murni editor form: `(changed)` mengirim `{ json, plainText, hasContent }`, `(uploadStateChange)` memberi tahu upload gambar berjalan, dan `submitCreate()` memanggil `getContent()` langsung sebelum POST. Teks polos ditulis ke `formModel.description` (hidden input `name="description"` + `required`) supaya validasi NgForm tetap jalan; tombol Create disabled selama `descriptionUploading`. Gambar diunggah via `ApiService.postForm('/client-portal/cases/image', FormData)` (multipart field `image`) → tersimpan di `server/uploads/` (folder yang sama dengan `ng18`) dan URL absolut `/api/uploads/<file>`; paste `data:`/`blob:` ikut diunggah, URL `http(s)` di-hotlink, dan paste clipboard tanpa MIME ditangani fallback listener capture (sama seperti `rich-content-editor` di `ng18`). Payload create mengirim `description` (teks polos, fallback) **dan** `descriptionJson` (data Editor.js); **server** yang me-render + sanitize JSON menjadi HTML `description` + menyimpan `descriptionJson`/flag publish, sehingga `case-detail` client dan editor admin `ng18` konsisten.
 - **Generate Project Report** ada di halaman `project-detail` (card dengan filter Start/End Date, default periode project). Klik **Submit** → buka tab baru `#/projects/:id/report?startDate=...&endDate=...` (`ProjectReportComponent`, blank layout tanpa navbar). Halaman report menampilkan summary per category + tabel case (`ticketTypeId = 2`) dan tombol **Export To Excel** (ExcelJS, di-import dinamis) serta **Close Tab**.
 - **Profile** memuat & update data user via `/client-auth/profile` (ubah password opsional).
 
-### 9.1 Payload Create Case / CR (`case-list.component.ts` & `cr.component.ts`)
+### 9.1 Payload Create Case / CR (`case-create.component.ts` & `cr.component.ts`)
 
-Kedua modal memakai pola yang sama (`submitCreate(form: NgForm)`):
+Halaman `case-create` (Create Case) dan modal CR memakai pola yang sama (`submitCreate(form: NgForm)`):
 
 1. `submitBy` diambil dari `AuthService.currentUser.id` → fallback `decodeToken()['id']` (helper `resolveSubmitBy()`). Backend juga mengabaikan body dan memakai token, jadi ini hanya untuk kompatibilitas payload.
 2. Project dicari dari list yang sudah dimuat (`this.projects`) — **tidak** ada request `GET /projects/detail/:id` tambahan. `project.users` (project_users) dipakai untuk menentukan PIC: `asManager == 1` dulu, lalu `users[0]`. Bila tidak ada user → tampilkan pesan error modal, tidak POST.
@@ -248,8 +257,9 @@ Kedua modal memakai pola yang sama (`submitCreate(form: NgForm)`):
    - `targetCompletionDate` = `submitDate` + 50 menit (`targetCompletionOffsetMinutes`).
    - Helper privat: `toMySqlDateTime`, `toDateValue`, `toTimeValue`, `pad2`, `addHours`.
 4. Field dipakai backend: `title` (wajib), `description`, `projectId` (wajib), `submitBy`, `submitDate`, `deadlineDateTime`, `targetCompletionDate`, `assignTo`, `ticketStatusId` (`1`), `ticketCategoryId`, `productChildId`, (**case saja**) `ticketSeverityId`. Nilai select kosong dikirim `null` (backend mengubahnya jadi `0`/`''`).
+   - **Create Case** menambah `descriptionJson` (data Editor.js). Backend (`modules-clients/cases/case.service.js` → `normalizeDescriptionPayload`) me-render + sanitize `descriptionJson` menjadi HTML publish `description`, menyimpan `descriptionJson`, dan set `descriptionPublished = 1` + jejak publish. Bila `descriptionJson` kosong/tidak valid, `description` teks polos dipakai apa adanya (perilaku lama). Modal **Create CR** belum memakai Editor.js (`description` tetap teks biasa).
 5. ⚠️ Nama durasi SLA di master severity adalah **`duration`** (jam), bukan `addHour` — `addHour` adalah field komponen (`addHour: number = 0`) yang diisi dari `duration`.
-6. Sukses → `modalRef.close()` + `successMessage` + reload list; gagal → `error?.error?.message` ke `modalErrorMessage` (modal tetap terbuka).
+6. Sukses (halaman `case-create`) → `navigate(['/cases'], { state: { successMessage } })`; `case-list` membaca `history.state.successMessage` di `ngOnInit`. Gagal → `error?.error?.message` ke `errorMessage` (tetap di halaman create). Untuk CR (masih modal): sukses → `modalRef.close()` + `successMessage` + reload list; gagal → `error?.error?.message` ke `modalErrorMessage` (modal tetap terbuka).
 
 > ⚠️ Backend memvalidasi `project_contact` pada POST create (`403` bila project bukan milik client) dan me-resolve `assignTo` ke `project_users`; mengirim `assignTo` user di luar project akan di-fallback ke manager/user pertama.
 
@@ -338,7 +348,7 @@ this.http.post<any>(`${this.baseUrl}/auth/login`, payload)
 - ✅ Auto-logout saat JWT expired (bootstrap, guard, expiry watcher, 401) → redirect `/login?reason=expired` + alert di halaman login.
 - ✅ Layout client (navbar + tabs atas), guard `authGuard`/`loginGuard`.
 - ✅ Dashboard/home (stat cards + chart bar via ng2-charts + recent tickets).
-- ✅ Case: list (filter/keyword + buat case via modal), detail (ubah status + log + rating), history (closed).
+- ✅ Case: list (filter/keyword + tombol Create Case ke halaman `cases/create`), create (halaman sendiri, bukan modal; Description Editor.js + upload gambar), detail (ubah status + log + rating), history (closed).
 - ✅ Change Request (CR): list (filter/keyword + buat CR via modal), detail (ubah status + log + rating), history (closed).
 - ✅ Projects: list + detail (read-only client) + Generate Project Report (tab baru: summary + tabel case + export Excel).
 - ✅ Profile: load + update (ubah password opsional).
@@ -357,6 +367,8 @@ this.http.post<any>(`${this.baseUrl}/auth/login`, payload)
 | 🟢 Rendah | Backend URL production kini dari runtime config `public/env/env.js` (`const apiBaseUrl`) yang dibaca `environment.ts` tanpa fallback — kalau file itu tidak ter-deploy, app blank (`ReferenceError: apiBaseUrl is not defined`) | `public/env/env.js`, `environment.ts`, `index.html` |
 | 🟢 Rendah | `public/env/env.js` tanpa hash dan masih *untracked* di git — wajib di-commit + pastikan `Cache-Control: no-cache` di server | `public/env/` |
 | 🟢 Rendah | `ngx-editor` terpasang tapi belum dipakai di client | `package.json` |
+| 🟡 Sedang | `npm install` tanpa flag gagal (peer `@angular/cdk >=17` milik `ng2-charts` bertabrakan dengan Angular 18; entri `@angular/cdk` 22.3.2 lama sudah dihapus dari lock) — gunakan `npm install --legacy-peer-deps` | `package.json`, `package-lock.json` |
+| 🟢 Rendah | Bundle awal membesar karena Editor.js + tools ikut chunk `main` (~1.17 MB raw / ~271 KB transfer; masih di bawah budget warning 2 MB) | `angular.json` |
 | 🟡 Sedang | `home.component.ts` memakai interface untuk response API (`TicketRow`, `RecentTicketRow`, `StatCard`) — belum sesuai aturan `<any>` | `features/home/home.component.ts` |
 | 🟢 Rendah | Endpoint saldo tiket tidak konsisten: `.../client-ticket/balance/client/:projectId` vs `.../ticket-balance/project/:projectId` | `case-list`, `cr`, `project-detail` |
 | 🟢 Rendah | Redirect pasca-login `/home` (komponen) vs `/cases` (`loginGuard`) — perlu disamakan | `login.component.ts`, `login.guard.ts` |
